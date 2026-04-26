@@ -1,0 +1,996 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Local Manga Reader</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        *, *::before, *::after { box-sizing: border-box; }
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f0f0f0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+            transition: background-color 0.3s;
+        }
+        body.dark {
+            background-color: #121212;
+            color: #e0e0e0;
+        }
+        #container {
+            text-align: center;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.1);
+            width: 100%;
+            max-width: 1200px;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            transition: background 0.3s, color 0.3s;
+        }
+        body.dark #container {
+            background: #1e1e1e;
+            box-shadow: 0 0 10px rgba(255,255,255,0.1);
+        }
+        #header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+        #header h1 { margin: 0; font-size: 1.3rem; }
+
+        /* ── Library Panel ── */
+        #libraryPanel {
+            display: none;
+            flex-direction: column;
+            background: #f8f8f8;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            padding: 10px;
+            margin-bottom: 10px;
+            max-height: 220px;
+            overflow: hidden;
+            transition: background 0.3s, border-color 0.3s;
+        }
+        body.dark #libraryPanel {
+            background: #2a2a2a;
+            border-color: #444;
+        }
+        #libraryPanel.open { display: flex; }
+        #libraryHeader {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+        #libraryHeader span { font-weight: bold; font-size: 0.95rem; }
+        #librarySearch {
+            flex: 1;
+            margin: 0 8px;
+            padding: 5px 10px;
+            border-radius: 5px;
+            border: 1px solid #ccc;
+            font-size: 13px;
+            transition: background 0.3s, color 0.3s, border-color 0.3s;
+        }
+        body.dark #librarySearch {
+            background: #333;
+            color: #e0e0e0;
+            border-color: #555;
+        }
+        #libraryList {
+            overflow-y: auto;
+            flex: 1;
+        }
+        .libraryItem {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 6px 8px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 13px;
+            transition: background 0.15s;
+            border-bottom: 1px solid #eee;
+            gap: 8px;
+        }
+        body.dark .libraryItem { border-bottom-color: #333; }
+        .libraryItem:hover { background: #e8f0fe; }
+        body.dark .libraryItem:hover { background: #2c3a5a; }
+        .libraryItem.active { background: #d0e4ff; font-weight: bold; }
+        body.dark .libraryItem.active { background: #1a3a6a; }
+        .libItemName {
+            flex: 1;
+            text-align: left;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .libItemMeta {
+            font-size: 11px;
+            color: #888;
+            white-space: nowrap;
+        }
+        body.dark .libItemMeta { color: #aaa; }
+        .libItemType {
+            font-size: 10px;
+            padding: 2px 6px;
+            border-radius: 3px;
+            background: #e0e0e0;
+            color: #555;
+            white-space: nowrap;
+        }
+        body.dark .libItemType { background: #444; color: #bbb; }
+        .libItemType.zip { background: #fff3cd; color: #856404; }
+        body.dark .libItemType.zip { background: #4a3800; color: #ffd966; }
+        .libItemType.folder { background: #d1ecf1; color: #0c5460; }
+        body.dark .libItemType.folder { background: #0a3040; color: #7fddf2; }
+        .libItemRemove {
+            background: none;
+            border: none;
+            color: #cc3333;
+            cursor: pointer;
+            font-size: 14px;
+            padding: 0 4px;
+            line-height: 1;
+            margin: 0;
+        }
+        .libItemRemove:hover { color: #ff0000; background: none; }
+
+        /* Scan status overlay */
+        #scanStatus {
+            display: none;
+            font-size: 12px;
+            color: #555;
+            padding: 4px 0 0;
+            text-align: left;
+        }
+        body.dark #scanStatus { color: #aaa; }
+
+        #imageContainer {
+            flex: 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+            position: relative;
+        }
+        #imageDisplay {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+            transition: transform 0.3s ease, filter 0.3s;
+        }
+        #imageDisplay.grayscale { filter: grayscale(100%); }
+        #thumbnailsContainer {
+            position: relative;
+            margin: 10px 0;
+        }
+        #thumbnails {
+            display: flex;
+            overflow-x: auto;
+            padding: 5px;
+            background: #eee;
+            border-radius: 5px;
+            height: 100px;
+            transition: background 0.3s;
+        }
+        body.dark #thumbnails { background: #333; }
+        .thumbnail {
+            width: 80px;
+            height: 100px;
+            object-fit: cover;
+            margin: 0 5px;
+            cursor: pointer;
+            border: 2px solid transparent;
+            flex-shrink: 0;
+            transition: border 0.3s;
+        }
+        .thumbnail.active { border: 2px solid #007bff; }
+        #hideThumbnails {
+            position: absolute;
+            top: -10px;
+            right: 0;
+            background: none;
+            border: none;
+            font-size: 18px;
+            cursor: pointer;
+            color: #666;
+            margin: 0;
+            padding: 0 4px;
+            transition: color 0.3s;
+        }
+        body.dark #hideThumbnails { color: #ccc; }
+        #hideThumbnails:hover { color: #000; background: none; }
+        body.dark #hideThumbnails:hover { color: #fff; background: none; }
+
+        button {
+            padding: 8px 16px;
+            margin: 0;
+            font-size: 14px;
+            cursor: pointer;
+            border: none;
+            background: #007bff;
+            color: white;
+            border-radius: 5px;
+            transition: background 0.3s;
+        }
+        button:hover { background: #0056b3; }
+        body.dark button { background: #0d6efd; }
+        body.dark button:hover { background: #0a58ca; }
+
+        .btn-secondary {
+            background: #6c757d;
+        }
+        .btn-secondary:hover { background: #545b62; }
+        body.dark .btn-secondary { background: #6c757d; }
+        body.dark .btn-secondary:hover { background: #545b62; }
+
+        .btn-success {
+            background: #28a745;
+        }
+        .btn-success:hover { background: #1e7e34; }
+
+        #topControls {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+            margin-bottom: 8px;
+        }
+        #slideshowControls { margin-top: 10px; display: flex; align-items: center; gap: 6px; justify-content: center; flex-wrap: wrap; }
+        #status {
+            margin: 6px 0;
+            color: #666;
+            font-size: 13px;
+            transition: color 0.3s;
+        }
+        body.dark #status { color: #bbb; }
+        #layoutSelect, #intervalInput {
+            padding: 8px;
+            border-radius: 5px;
+            border: 1px solid #ccc;
+            transition: background 0.3s, color 0.3s;
+        }
+        body.dark #layoutSelect, body.dark #intervalInput {
+            background: #333;
+            color: #e0e0e0;
+            border: 1px solid #555;
+        }
+
+        /* Empty state */
+        #emptyState {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            flex: 1;
+            color: #aaa;
+            gap: 10px;
+        }
+        body.dark #emptyState { color: #555; }
+        #emptyState .emptyIcon { font-size: 56px; }
+        #emptyState p { margin: 0; font-size: 14px; }
+
+        @media (max-width: 768px) {
+            #container { padding: 10px; }
+            #thumbnails { height: 60px; }
+            .thumbnail { width: 50px; height: 60px; }
+            button { padding: 6px 12px; font-size: 12px; }
+            #imageContainer { touch-action: pan-y; }
+            #header h1 { font-size: 1.1rem; }
+        }
+        .fullscreen #container {
+            padding: 0;
+            border-radius: 0;
+            box-shadow: none;
+            background: black;
+        }
+        .fullscreen #header, .fullscreen #navigation,
+        .fullscreen #slideshowControls, .fullscreen #thumbnailsContainer,
+        .fullscreen #topControls, .fullscreen #libraryPanel,
+        .fullscreen #status {
+            display: none !important;
+        }
+        .fullscreen #imageContainer {
+            height: 100vh;
+            width: 100vw;
+        }
+        .fullscreen #imageDisplay {
+            max-height: 100vh;
+            max-width: 100vw;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <!-- Header -->
+        <div id="header">
+            <h1>📚 Local Manga Reader</h1>
+            <select id="layoutSelect">
+                <option value="auto">Auto (Responsive)</option>
+                <option value="desktop">Desktop Mode</option>
+                <option value="mobile">Mobile Mode</option>
+            </select>
+            <button id="themeToggle" class="btn-secondary">🌙 Dark Theme</button>
+            <button id="grayscaleToggle" class="btn-secondary">⬜ Grayscale</button>
+        </div>
+
+        <!-- Library / Source Controls -->
+        <div id="topControls">
+            <button id="addLibraryBtn" class="btn-success" title="Add ZIP/CBZ archives or individual image files">📂 Add Files</button>
+            <button id="scanFolderBtn" class="btn-success" title="Scan a local folder for supported files">🔍 Scan Folder</button>
+            <button id="toggleLibraryBtn" class="btn-secondary" title="Show/hide library panel">📋 Library <span id="libCount"></span></button>
+            <!-- Hidden inputs -->
+            <input type="file" id="zipInput" accept=".zip,.cbz,.cbr,.jpg,.jpeg,.png,.gif,.bmp,.webp,.tiff,.tif,.heic,.avif,.svg" multiple style="display:none">
+            <input type="file" id="folderInput" webkitdirectory multiple style="display:none">
+        </div>
+
+        <!-- Library Panel -->
+        <div id="libraryPanel">
+            <div id="libraryHeader">
+                <span>Library</span>
+                <input type="search" id="librarySearch" placeholder="🔎 Search files…">
+                <button id="clearLibraryBtn" class="btn-secondary" style="font-size:12px;padding:4px 10px">Clear All</button>
+            </div>
+            <div id="scanStatus"></div>
+            <div id="libraryList"></div>
+        </div>
+
+        <div id="status">Add files to your library or scan a folder to get started.</div>
+
+        <!-- Image Viewer -->
+        <div id="imageContainer">
+            <div id="emptyState">
+                <div class="emptyIcon">🖼️</div>
+                <p>No file loaded. Use <strong>Add Library</strong> or <strong>Scan Folder</strong> above.</p>
+                <p style="font-size:12px;color:#bbb;">Supported: ZIP/CBZ archives, individual images (JPG, PNG, GIF, BMP, WebP, TIFF, SVG, HEIC, AVIF)</p>
+            </div>
+            <img id="imageDisplay" src="" alt="Manga Page" style="display:none;">
+        </div>
+
+        <div id="navigation" style="display:none">
+            <button id="prevBtn">◀ Previous</button>
+            <span id="pageIndicator" style="margin:0 8px;font-size:13px;color:#666"></span>
+            <button id="nextBtn">Next ▶</button>
+            <button id="fullscreenBtn" class="btn-secondary">⛶ Fullscreen</button>
+        </div>
+
+        <div id="slideshowControls" style="display:none">
+            <button id="playBtn">▶ Play Slideshow</button>
+            <button id="stopBtn" style="display:none">⏹ Stop</button>
+            <label for="intervalInput" style="font-size:13px">Interval (s):</label>
+            <input type="number" id="intervalInput" value="2" min="0.5" step="0.5" style="width:70px">
+        </div>
+
+        <div id="thumbnailsContainer" style="display:none">
+            <button id="hideThumbnails">✕</button>
+            <div id="thumbnails"></div>
+        </div>
+    </div>
+
+    <script>
+    // ── State ──────────────────────────────────────────────────────────────────
+    let images = [];
+    let currentIndex = 0;
+    let slideshowInterval = null;
+    let intervalTime = 2000;
+    let isFullscreen = false;
+    let isDark = false;
+    let isGrayscale = false;
+    let touchStartX = 0;
+    let touchEndX = 0;
+
+    // Library: [{name, type:'zip'|'folder', file?:File, dirHandle?, imageCount, _files:[File]}]
+    let library = [];
+    let activeLibIndex = -1;
+
+    // ── DOM refs ───────────────────────────────────────────────────────────────
+    const zipInput          = document.getElementById('zipInput');
+    const folderInput       = document.getElementById('folderInput');
+    const imageDisplay      = document.getElementById('imageDisplay');
+    const imageContainer    = document.getElementById('imageContainer');
+    const emptyState        = document.getElementById('emptyState');
+    const prevBtn           = document.getElementById('prevBtn');
+    const nextBtn           = document.getElementById('nextBtn');
+    const fullscreenBtn     = document.getElementById('fullscreenBtn');
+    const playBtn           = document.getElementById('playBtn');
+    const stopBtn           = document.getElementById('stopBtn');
+    const intervalInput     = document.getElementById('intervalInput');
+    const statusEl          = document.getElementById('status');
+    const navigation        = document.getElementById('navigation');
+    const slideshowControls = document.getElementById('slideshowControls');
+    const thumbnailsContainer = document.getElementById('thumbnailsContainer');
+    const thumbnailsEl      = document.getElementById('thumbnails');
+    const hideThumbnails    = document.getElementById('hideThumbnails');
+    const layoutSelect      = document.getElementById('layoutSelect');
+    const themeToggle       = document.getElementById('themeToggle');
+    const grayscaleToggle   = document.getElementById('grayscaleToggle');
+    const containerEl       = document.getElementById('container');
+    const addLibraryBtn     = document.getElementById('addLibraryBtn');
+    const scanFolderBtn     = document.getElementById('scanFolderBtn');
+    const toggleLibraryBtn  = document.getElementById('toggleLibraryBtn');
+    const libraryPanel      = document.getElementById('libraryPanel');
+    const libraryList       = document.getElementById('libraryList');
+    const librarySearch     = document.getElementById('librarySearch');
+    const clearLibraryBtn   = document.getElementById('clearLibraryBtn');
+    const libCount          = document.getElementById('libCount');
+    const pageIndicator     = document.getElementById('pageIndicator');
+    const scanStatus        = document.getElementById('scanStatus');
+
+    // ── Supported extensions ───────────────────────────────────────────────────
+    const SUPPORTED_EXTS = ['jpg','jpeg','png','gif','bmp','webp','svg','tiff','tif','heic','avif'];
+    const ARCHIVE_EXTS   = ['zip','cbz','cbr'];
+    function isImageFile(name) {
+        return SUPPORTED_EXTS.includes(name.split('.').pop().toLowerCase());
+    }
+    function isZipFile(name) {
+        return ARCHIVE_EXTS.includes(name.split('.').pop().toLowerCase());
+    }
+
+    // ── Library rendering ──────────────────────────────────────────────────────
+    function renderLibrary(filter = '') {
+        libraryList.innerHTML = '';
+        const q = filter.trim().toLowerCase();
+        const visible = library.filter(item => !q || item.name.toLowerCase().includes(q));
+
+        if (visible.length === 0) {
+            libraryList.innerHTML = `<div style="padding:12px;color:#aaa;font-size:13px">${
+                library.length ? 'No results match your search.' : 'Library is empty. Add files or scan a folder.'
+            }</div>`;
+        }
+
+        visible.forEach(item => {
+            const idx = library.indexOf(item);
+            const row = document.createElement('div');
+            row.className = 'libraryItem' + (idx === activeLibIndex ? ' active' : '');
+
+            const badge = document.createElement('span');
+            badge.className = `libItemType ${item.type}`;
+            badge.textContent = item.type === 'zip'
+                ? (item.file?.name?.toLowerCase().endsWith('.cbz') ? 'CBZ'
+                   : item.file?.name?.toLowerCase().endsWith('.cbr') ? 'CBR' : 'ZIP')
+                : 'Folder';
+
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'libItemName';
+            nameSpan.textContent = item.name;
+            nameSpan.title = item.name;
+
+            const meta = document.createElement('span');
+            meta.className = 'libItemMeta';
+            meta.textContent = item.imageCount !== undefined ? `${item.imageCount} images` : '';
+
+            const removeBtn = document.createElement('button');
+            removeBtn.className = 'libItemRemove';
+            removeBtn.textContent = '✕';
+            removeBtn.title = 'Remove from library';
+            removeBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                library.splice(idx, 1);
+                if (activeLibIndex === idx) {
+                    activeLibIndex = -1;
+                    unloadViewer();
+                } else if (activeLibIndex > idx) {
+                    activeLibIndex--;
+                }
+                updateLibCount();
+                renderLibrary(librarySearch.value);
+            });
+
+            row.appendChild(badge);
+            row.appendChild(nameSpan);
+            row.appendChild(meta);
+            row.appendChild(removeBtn);
+
+            row.addEventListener('click', () => openLibraryItem(idx));
+            libraryList.appendChild(row);
+        });
+
+        libCount.textContent = library.length ? `(${library.length})` : '';
+    }
+
+    function updateLibCount() {
+        libCount.textContent = library.length ? `(${library.length})` : '';
+    }
+
+    // ── Add Files (ZIPs, CBZ, or individual images) ───────────────────────────
+    addLibraryBtn.addEventListener('click', () => zipInput.click());
+
+    zipInput.addEventListener('change', async (e) => {
+        const files = [...e.target.files];
+        if (!files.length) return;
+
+        // Separate archives vs loose images
+        const archives = files.filter(f => isZipFile(f.name));
+        const images   = files.filter(f => isImageFile(f.name));
+
+        // ── Add each archive as its own library entry ──
+        for (const file of archives) {
+            if (library.find(i => i.name === file.name && i.type === 'zip')) continue; // skip dupe
+            let count = 0;
+            try {
+                const zip = new JSZip();
+                const contents = await zip.loadAsync(file);
+                count = Object.keys(contents.files)
+                    .filter(n => !contents.files[n].dir && isImageFile(n)).length;
+            } catch(_) {}
+            library.push({ name: file.name, type: 'zip', file, imageCount: count });
+        }
+
+        // ── Group loose images into a single "Manual Selection" entry ──
+        if (images.length) {
+            const MANUAL = 'Manual Selection';
+            let entry = library.find(i => i.name === MANUAL && i.type === 'folder');
+            if (entry) {
+                // Merge in new files (dedupe by name)
+                const existing = new Set(entry._files.map(f => f.name));
+                const toAdd = images.filter(f => !existing.has(f.name));
+                entry._files = [...entry._files, ...toAdd]
+                    .sort((a,b) => naturalSort(a.name, b.name));
+                entry.imageCount = entry._files.length;
+            } else {
+                library.push({
+                    name: MANUAL,
+                    type: 'folder',
+                    imageCount: images.length,
+                    _files: [...images].sort((a,b) => naturalSort(a.name, b.name))
+                });
+            }
+        }
+
+        updateLibCount();
+        renderLibrary(librarySearch.value);
+        if (!libraryPanel.classList.contains('open')) openLibraryPanel();
+        zipInput.value = '';
+    });
+
+    // ── Scan Folder ───────────────────────────────────────────────────────────
+    // Try modern File System Access API first, fall back to <input webkitdirectory>
+    scanFolderBtn.addEventListener('click', async () => {
+        if (window.showDirectoryPicker) {
+            await scanViaFSA();
+        } else {
+            folderInput.click();
+        }
+    });
+
+    // FSA path — each subfolder with images becomes its own library entry
+    async function scanViaFSA() {
+        let dirHandle;
+        try {
+            dirHandle = await window.showDirectoryPicker({ mode: 'read' });
+        } catch (err) {
+            if (err.name !== 'AbortError') console.error(err);
+            return;
+        }
+
+        showScanStatus(`Scanning "${dirHandle.name}"…`);
+        const groups = await collectGroupsFromDir(dirHandle, dirHandle.name);
+        hideScanStatus();
+        finalizeGroupedScan(groups, dirHandle.name);
+    }
+
+    /**
+     * Recursively walks a directory. Returns an array of groups:
+     *   { label: string, files: File[], zips: File[] }
+     * Each directory that contains direct image files becomes its own group.
+     */
+    async function collectGroupsFromDir(dirHandle, label) {
+        const groups = [];
+        const directImages = [];
+        const directZips   = [];
+        const subGroups    = [];
+
+        for await (const [name, handle] of dirHandle.entries()) {
+            if (handle.kind === 'directory') {
+                const sub = await collectGroupsFromDir(handle, name);
+                subGroups.push(...sub);
+            } else if (handle.kind === 'file') {
+                const file = await handle.getFile();
+                if (isImageFile(name))      directImages.push(file);
+                else if (isZipFile(name))   directZips.push(file);
+            }
+        }
+
+        // If this directory has direct images or zips, it is itself a group
+        if (directImages.length || directZips.length) {
+            groups.push({ label, files: directImages, zips: directZips });
+        }
+        groups.push(...subGroups);
+        return groups;
+    }
+
+    // Fallback: webkitdirectory input — group files by their immediate parent folder
+    folderInput.addEventListener('change', (e) => {
+        const all = [...e.target.files];
+        if (!all.length) return;
+
+        const rootName = all[0].webkitRelativePath.split('/')[0] || 'Scanned Folder';
+
+        // Build a map: folderPath → { images, zips }
+        const folderMap = new Map();
+        for (const f of all) {
+            const parts = f.webkitRelativePath.split('/');
+            // Use the immediate parent folder as the group label
+            const folderPath = parts.slice(0, -1).join('/');
+            const label = parts.length > 2 ? parts[parts.length - 2] : parts[0];
+            if (!folderMap.has(folderPath)) folderMap.set(folderPath, { label, files: [], zips: [] });
+            const group = folderMap.get(folderPath);
+            if (isImageFile(f.name))    group.files.push(f);
+            else if (isZipFile(f.name)) group.zips.push(f);
+        }
+
+        const groups = [...folderMap.values()].filter(g => g.files.length || g.zips.length);
+        finalizeGroupedScan(groups, rootName);
+        folderInput.value = '';
+    });
+
+    /**
+     * Takes the grouped scan results and adds them to the library.
+     * groups: [{ label, files: File[], zips: File[] }]
+     */
+    function finalizeGroupedScan(groups, rootLabel) {
+        if (!groups.length) {
+            statusEl.textContent = `No supported files found in "${rootLabel}".`;
+            return;
+        }
+
+        let addedImages = 0, addedZips = 0, addedFolders = 0;
+
+        for (const group of groups) {
+            // Add folder entry for direct images in this group
+            if (group.files.length) {
+                const existing = library.find(i => i.name === group.label && i.type === 'folder');
+                if (!existing) {
+                    library.push({
+                        name: group.label,
+                        type: 'folder',
+                        imageCount: group.files.length,
+                        _files: group.files.sort((a,b) => naturalSort(a.name, b.name))
+                    });
+                    addedFolders++;
+                    addedImages += group.files.length;
+                }
+            }
+
+            // Add each ZIP/CBZ inside this group as its own entry
+            for (const zf of group.zips) {
+                if (!library.find(i => i.name === zf.name && i.type === 'zip')) {
+                    library.push({ name: zf.name, type: 'zip', file: zf, imageCount: null });
+                    addedZips++;
+                }
+            }
+        }
+
+        updateLibCount();
+        renderLibrary(librarySearch.value);
+        if (!libraryPanel.classList.contains('open')) openLibraryPanel();
+
+        const parts = [];
+        if (addedFolders) parts.push(`${addedFolders} folder(s) with ${addedImages} image(s)`);
+        if (addedZips)    parts.push(`${addedZips} archive(s)`);
+        statusEl.textContent = parts.length
+            ? `Scanned "${rootLabel}": added ${parts.join(' and ')}.`
+            : `All files from "${rootLabel}" already in library.`;
+    }
+
+    function showScanStatus(msg) {
+        scanStatus.style.display = 'block';
+        scanStatus.textContent = msg;
+    }
+    function hideScanStatus() {
+        scanStatus.style.display = 'none';
+        scanStatus.textContent = '';
+    }
+
+    // ── Open a library item ───────────────────────────────────────────────────
+    async function openLibraryItem(idx) {
+        const item = library[idx];
+        activeLibIndex = idx;
+        renderLibrary(librarySearch.value);
+
+        if (item.type === 'zip') {
+            await loadZip(item.file, item.name);
+        } else if (item.type === 'folder') {
+            await loadFolderImages(item._files, item.name);
+        }
+    }
+
+    // ── Unified loader ────────────────────────────────────────────────────────
+    /**
+     * Revoces any previously created object URLs to free memory,
+     * then clears the viewer state ready for a new load.
+     */
+    function prepareViewer() {
+        // Revoke old object URLs
+        images.forEach(url => { try { URL.revokeObjectURL(url); } catch(_) {} });
+        images = [];
+        currentIndex = 0;
+        thumbnailsEl.innerHTML = '';
+        stopSlideshow();
+        imageDisplay.src = '';
+        imageDisplay.style.display = 'none';
+        emptyState.style.display = 'none';
+    }
+
+    /**
+     * Load a ZIP / CBZ archive with per-file progress reporting.
+     */
+    async function loadZip(file, label) {
+        prepareViewer();
+        statusEl.textContent = `Opening "${label}"…`;
+        try {
+            const zip = new JSZip();
+            const contents = await zip.loadAsync(file, {
+                onprogress: (meta) => {
+                    if (meta.percent !== undefined) {
+                        statusEl.textContent = `Decompressing "${label}"… ${Math.round(meta.percent)}%`;
+                    }
+                }
+            });
+            const entries = Object.keys(contents.files)
+                .filter(n => !contents.files[n].dir && isImageFile(n))
+                .sort(naturalSort);
+
+            if (!entries.length) {
+                statusEl.textContent = `No images found in "${label}".`;
+                emptyState.style.display = 'flex';
+                return;
+            }
+
+            statusEl.textContent = `Loading 0 / ${entries.length} pages…`;
+            for (let i = 0; i < entries.length; i++) {
+                const blob = await contents.file(entries[i]).async('blob');
+                const url  = URL.createObjectURL(blob);
+                images.push(url);
+                addThumbnail(url, images.length - 1);
+                // Update progress every page (throttle display for large archives)
+                if (i % 5 === 0 || i === entries.length - 1) {
+                    statusEl.textContent = `Loading ${i + 1} / ${entries.length} pages…`;
+                }
+            }
+            finalizeLoad(label);
+        } catch (err) {
+            console.error(err);
+            statusEl.textContent = `Error loading "${label}": ${err.message}`;
+            emptyState.style.display = 'flex';
+        }
+    }
+
+    /**
+     * Load a set of image Files (from a folder entry or manual selection).
+     * Files are already sorted before being passed in.
+     */
+    async function loadFolderImages(files, label) {
+        prepareViewer();
+        statusEl.textContent = `Loading "${label}"…`;
+
+        const total = files.length;
+        for (let i = 0; i < total; i++) {
+            const url = URL.createObjectURL(files[i]);
+            images.push(url);
+            addThumbnail(url, images.length - 1);
+            if (i % 10 === 0 || i === total - 1) {
+                statusEl.textContent = `Loading ${i + 1} / ${total} images…`;
+                // Yield to browser to keep UI responsive
+                await new Promise(r => setTimeout(r, 0));
+            }
+        }
+        finalizeLoad(label);
+    }
+
+    function addThumbnail(src, index) {
+        const thumb = document.createElement('img');
+        thumb.src = src;
+        thumb.className = 'thumbnail';
+        thumb.dataset.index = index;
+        thumb.addEventListener('click', () => {
+            currentIndex = parseInt(thumb.dataset.index);
+            displayImage(currentIndex);
+        });
+        thumbnailsEl.appendChild(thumb);
+    }
+
+    function finalizeLoad(label) {
+        if (images.length > 0) {
+            displayImage(0);
+            navigation.style.display = 'flex';
+            slideshowControls.style.display = 'flex';
+            thumbnailsContainer.style.display = 'block';
+            emptyState.style.display = 'none';
+            // Update imageCount in library entry
+            if (activeLibIndex >= 0) library[activeLibIndex].imageCount = images.length;
+            renderLibrary(librarySearch.value);
+        } else {
+            emptyState.style.display = 'flex';
+            statusEl.textContent = `No images found in "${label}".`;
+        }
+    }
+
+    function unloadViewer() {
+        images.forEach(url => { try { URL.revokeObjectURL(url); } catch(_) {} });
+        images = [];
+        imageDisplay.src = '';
+        imageDisplay.style.display = 'none';
+        emptyState.style.display = 'flex';
+        navigation.style.display = 'none';
+        slideshowControls.style.display = 'none';
+        thumbnailsContainer.style.display = 'none';
+        thumbnailsEl.innerHTML = '';
+        stopSlideshow();
+        statusEl.textContent = 'Add files to your library or scan a folder to get started.';
+    }
+
+    // ── Library Panel toggle ───────────────────────────────────────────────────
+    toggleLibraryBtn.addEventListener('click', () => {
+        libraryPanel.classList.toggle('open');
+    });
+    function openLibraryPanel() {
+        libraryPanel.classList.add('open');
+    }
+
+    librarySearch.addEventListener('input', () => renderLibrary(librarySearch.value));
+    clearLibraryBtn.addEventListener('click', () => {
+        if (!library.length) return;
+        if (confirm('Clear all library entries?')) {
+            library = [];
+            activeLibIndex = -1;
+            updateLibCount();
+            renderLibrary();
+            unloadViewer();
+        }
+    });
+
+    // ── Image display ─────────────────────────────────────────────────────────
+    function displayImage(index) {
+        imageDisplay.src = images[index];
+        imageDisplay.style.display = 'block';
+        emptyState.style.display = 'none';
+        statusEl.textContent = `Page ${index + 1} of ${images.length}`;
+        pageIndicator.textContent = `${index + 1} / ${images.length}`;
+        updateThumbnails();
+    }
+
+    function updateThumbnails() {
+        document.querySelectorAll('.thumbnail').forEach(t => {
+            t.classList.toggle('active', parseInt(t.dataset.index) === currentIndex);
+        });
+        const active = document.querySelector('.thumbnail.active');
+        if (active) active.scrollIntoView({ behavior: 'smooth', inline: 'center' });
+    }
+
+    // ── Navigation ────────────────────────────────────────────────────────────
+    prevBtn.addEventListener('click', () => { if (currentIndex > 0) displayImage(--currentIndex); });
+    nextBtn.addEventListener('click', () => { if (currentIndex < images.length - 1) displayImage(++currentIndex); });
+    fullscreenBtn.addEventListener('click', toggleFullscreen);
+
+    document.addEventListener('keydown', (e) => {
+        if (images.length === 0) return;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+            if (currentIndex < images.length - 1) displayImage(++currentIndex);
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+            if (currentIndex > 0) displayImage(--currentIndex);
+        }
+    });
+
+    imageContainer.addEventListener('click', (e) => {
+        if (!images.length) return;
+        const rect = imageContainer.getBoundingClientRect();
+        if (e.clientX < rect.left + rect.width / 2) {
+            if (currentIndex > 0) displayImage(--currentIndex);
+        } else {
+            if (currentIndex < images.length - 1) displayImage(++currentIndex);
+        }
+    });
+
+    // ── Fullscreen ────────────────────────────────────────────────────────────
+    function toggleFullscreen() {
+        if (!isFullscreen) {
+            document.documentElement.requestFullscreen?.();
+            document.body.classList.add('fullscreen');
+            isFullscreen = true;
+            fullscreenBtn.textContent = '✕ Exit Fullscreen';
+        } else {
+            document.exitFullscreen?.();
+            document.body.classList.remove('fullscreen');
+            isFullscreen = false;
+            fullscreenBtn.textContent = '⛶ Fullscreen';
+        }
+    }
+    document.addEventListener('fullscreenchange', () => {
+        if (!document.fullscreenElement) {
+            document.body.classList.remove('fullscreen');
+            isFullscreen = false;
+            fullscreenBtn.textContent = '⛶ Fullscreen';
+        }
+    });
+
+    // ── Slideshow ─────────────────────────────────────────────────────────────
+    playBtn.addEventListener('click', () => {
+        intervalTime = (parseFloat(intervalInput.value) || 2) * 1000;
+        stopSlideshow();
+        slideshowInterval = setInterval(() => {
+            currentIndex = (currentIndex + 1) % images.length;
+            displayImage(currentIndex);
+        }, intervalTime);
+        playBtn.style.display = 'none';
+        stopBtn.style.display = 'inline';
+    });
+    stopBtn.addEventListener('click', stopSlideshow);
+    function stopSlideshow() {
+        if (slideshowInterval) clearInterval(slideshowInterval);
+        slideshowInterval = null;
+        playBtn.style.display = 'inline';
+        stopBtn.style.display = 'none';
+    }
+
+    // ── Swipe ─────────────────────────────────────────────────────────────────
+    imageContainer.addEventListener('touchstart', e => { touchStartX = e.changedTouches[0].screenX; });
+    imageContainer.addEventListener('touchend', e => {
+        touchEndX = e.changedTouches[0].screenX;
+        const diff = touchStartX - touchEndX;
+        if (diff > 50 && currentIndex < images.length - 1) displayImage(++currentIndex);
+        else if (diff < -50 && currentIndex > 0) displayImage(--currentIndex);
+    });
+
+    // ── Thumbnails toggle ─────────────────────────────────────────────────────
+    hideThumbnails.addEventListener('click', () => {
+        if (thumbnailsEl.style.display === 'none') {
+            thumbnailsEl.style.display = 'flex';
+            hideThumbnails.textContent = '✕';
+        } else {
+            thumbnailsEl.style.display = 'none';
+            hideThumbnails.textContent = '☰';
+        }
+    });
+
+    // ── Layout / Theme / Grayscale ────────────────────────────────────────────
+    layoutSelect.addEventListener('change', () => {
+        const m = layoutSelect.value;
+        if (m === 'desktop') {
+            containerEl.style.maxWidth = '1200px';
+            thumbnailsEl.style.height = '100px';
+            document.querySelectorAll('.thumbnail').forEach(t => { t.style.width='80px'; t.style.height='100px'; });
+        } else if (m === 'mobile') {
+            containerEl.style.maxWidth = '100%';
+            thumbnailsEl.style.height = '60px';
+            document.querySelectorAll('.thumbnail').forEach(t => { t.style.width='50px'; t.style.height='60px'; });
+        } else {
+            containerEl.style.maxWidth = '';
+            thumbnailsEl.style.height = '';
+        }
+    });
+
+    themeToggle.addEventListener('click', () => {
+        isDark = !isDark;
+        document.body.classList.toggle('dark', isDark);
+        themeToggle.textContent = isDark ? '☀️ Light Theme' : '🌙 Dark Theme';
+    });
+
+    grayscaleToggle.addEventListener('click', () => {
+        isGrayscale = !isGrayscale;
+        imageDisplay.classList.toggle('grayscale', isGrayscale);
+        grayscaleToggle.textContent = isGrayscale ? '🎨 Color' : '⬜ Grayscale';
+    });
+
+    // ── Utility ───────────────────────────────────────────────────────────────
+    function naturalSort(a, b) {
+        return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+    }
+
+    // Initial render
+    renderLibrary();
+    </script>
+</body>
+</html>
